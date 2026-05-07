@@ -24,14 +24,14 @@ cp .env.example .env
 npm run dev
 ```
 
-Server runs on `http://localhost:5000` by default.
+Server runs on `http://localhost:5001` by default.
 
 ## API Endpoints
 
 ### Register
 
 - Method: `POST`
-- URL: `http://localhost:5000/api/auth/register`
+- URL: `http://localhost:5001/api/auth/register`
 - Body (JSON):
 
 ```json
@@ -45,7 +45,7 @@ Server runs on `http://localhost:5000` by default.
 ### Login
 
 - Method: `POST`
-- URL: `http://localhost:5000/api/auth/login`
+- URL: `http://localhost:5001/api/auth/login`
 - Body (JSON):
 
 ```json

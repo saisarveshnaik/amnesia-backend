@@ -138,7 +138,7 @@ const createPayment = async (req, res) => {
     const clientBaseUrl = process.env.CLIENT_BASE_URL || "http://localhost:5173";
     const successUrl = `${clientBaseUrl}/premium-payment-success`;
     const failureUrl = `${clientBaseUrl}/premium-payment-failure`;
-    const backendBaseUrl = process.env.BACKEND_BASE_URL || "http://localhost:5000";
+    const backendBaseUrl = process.env.BACKEND_BASE_URL || "http://localhost:5001";
     const webhookUrl = process.env.KIWIPAYMENT_WEBHOOK_URL || `${backendBaseUrl}/api/payments/webhook`;
 
     const kiwiResponse = await callKiwiApi({
