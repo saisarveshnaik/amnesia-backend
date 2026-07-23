@@ -37,7 +37,7 @@ Server runs on `http://localhost:5001` by default.
 ```json
 {
   "name": "John Doe",
-  "email": "john@example.com",
+  "email": "john@amneziavpnservice.org",
   "password": "secret123"
 }
 ```
@@ -50,7 +50,7 @@ Server runs on `http://localhost:5001` by default.
 
 ```json
 {
-  "email": "john@example.com",
+  "email": "john@amneziavpnservice.org",
   "password": "secret123"
 }
 ```

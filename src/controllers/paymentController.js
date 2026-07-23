@@ -6,6 +6,7 @@ const KIWIPAYMENT_API_URL = (process.env.KIWIPAYMENT_API_URL || "https://kiwipay
 const KIWIPAYMENT_CHECKOUT_URL = (process.env.KIWIPAYMENT_CHECKOUT_URL || "https://checkout.kiwipayment.com").replace(/\/$/, "");
 const PREMIUM_AMOUNT = Number(process.env.AMNEZIA_PREMIUM_AMOUNT || 4);
 const PREMIUM_CURRENCY = (process.env.AMNEZIA_PREMIUM_CURRENCY || "USD").toUpperCase();
+const FREE_CURRENCY = (process.env.AMNEZIA_FREE_CURRENCY || "USD").toUpperCase();
 
 const normalizeStatus = (status) => String(status || "pending").toLowerCase();
 
@@ -126,6 +127,7 @@ const createPayment = async (req, res) => {
 
     const amount = Number(req.body.amount || PREMIUM_AMOUNT);
     const currency = String(req.body.currency || PREMIUM_CURRENCY).toUpperCase();
+    const product = String(req.body.product || "amnezia_premium");
 
     if (!Number.isFinite(amount) || amount < 1) {
       return res.status(400).json({
@@ -154,7 +156,7 @@ const createPayment = async (req, res) => {
         failureUrl,
         webhookUrl,
         metadata: {
-          product: "amnezia_premium",
+          product,
           userId: user._id.toString(),
           source: "amnesia_frontend",
         },
@@ -194,7 +196,7 @@ const createPayment = async (req, res) => {
           phone: "",
         },
         metadata: {
-          product: "amnezia_premium",
+          product,
           userId: user._id.toString(),
           source: "amnesia_frontend",
         },
@@ -302,6 +304,98 @@ const storePayment = async (req, res) => {
   }
 };
 
+const createFreeSubscription = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "Authenticated user not found.",
+      });
+    }
+
+    const existingFreePayment = await Payment.findOne({ userId: user._id, paymentMethod: "free" });
+
+    if (existingFreePayment) {
+      return res.status(200).json({
+        success: true,
+        message: "Free plan is already active for this account.",
+        data: {
+          transactionId: existingFreePayment.transactionId,
+          status: existingFreePayment.status,
+          amount: existingFreePayment.amount,
+          currency: existingFreePayment.currency,
+          vpnCode: existingFreePayment.vpnCode,
+        },
+      });
+    }
+
+    const transactionId = `amnezia-free-${user._id.toString()}-${Date.now()}`;
+
+    const payment = await Payment.create({
+      userId: user._id,
+      transactionId,
+      status: "completed",
+      amount: 0,
+      currency: FREE_CURRENCY,
+      paymentMethod: "free",
+      provider: "free",
+      reference: transactionId,
+      customer: {
+        name: user.name,
+        email: user.email,
+        phone: "",
+      },
+      metadata: {
+        product: "amnezia_free",
+        userId: user._id.toString(),
+        source: "amnesia_frontend",
+      },
+      vpnCode: generateVpnCode(),
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Subscribed to the Free plan successfully.",
+      data: {
+        transactionId: payment.transactionId,
+        status: payment.status,
+        amount: payment.amount,
+        currency: payment.currency,
+        vpnCode: payment.vpnCode,
+      },
+    });
+  } catch (error) {
+    console.error("createFreeSubscription error:", error);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to subscribe to the Free plan.",
+    });
+  }
+};
+
+const getFreeSubscriptionStatus = async (req, res) => {
+  try {
+    const existingFreePayment = await Payment.findOne({ userId: req.user.id, paymentMethod: "free" });
+
+    return res.status(200).json({
+      success: true,
+      message: "Free plan status fetched successfully.",
+      data: {
+        subscribed: Boolean(existingFreePayment),
+        vpnCode: existingFreePayment ? existingFreePayment.vpnCode : "",
+      },
+    });
+  } catch (error) {
+    console.error("getFreeSubscriptionStatus error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch Free plan status.",
+    });
+  }
+};
+
 const paymentWebhook = async (req, res) => {
   try {
     const eventType = req.headers["x-webhook-event"] || req.body?.event || "";
@@ -336,5 +430,7 @@ module.exports = {
   createPayment,
   getPaymentStatus,
   storePayment,
+  createFreeSubscription,
+  getFreeSubscriptionStatus,
   paymentWebhook,
 };
