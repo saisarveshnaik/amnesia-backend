@@ -4,9 +4,24 @@ const User = require("../models/User");
 
 const KIWIPAYMENT_API_URL = (process.env.KIWIPAYMENT_API_URL || "https://kiwipayment.com/api").replace(/\/$/, "");
 const KIWIPAYMENT_CHECKOUT_URL = (process.env.KIWIPAYMENT_CHECKOUT_URL || "https://checkout.kiwipayment.com").replace(/\/$/, "");
-const PREMIUM_AMOUNT = Number(process.env.AMNEZIA_PREMIUM_AMOUNT || 4);
+const PREMIUM_UNIT_AMOUNT = Number(process.env.AMNEZIA_PREMIUM_AMOUNT || 4);
+const BUSINESS_UNIT_AMOUNT = Number(process.env.AMNEZIA_BUSINESS_AMOUNT || 8);
 const PREMIUM_CURRENCY = (process.env.AMNEZIA_PREMIUM_CURRENCY || "USD").toUpperCase();
 const FREE_CURRENCY = (process.env.AMNEZIA_FREE_CURRENCY || "USD").toUpperCase();
+const PAYMENT_PLANS = Object.freeze({
+  amnezia_premium: Object.freeze({
+    unitAmount: PREMIUM_UNIT_AMOUNT,
+    quantityUnit: "months",
+    minQuantity: 3,
+    maxQuantity: 24,
+  }),
+  amnezia_business: Object.freeze({
+    unitAmount: BUSINESS_UNIT_AMOUNT,
+    quantityUnit: "seats",
+    minQuantity: 4,
+    maxQuantity: 100,
+  }),
+});
 
 const normalizeStatus = (status) => String(status || "pending").toLowerCase();
 
@@ -48,7 +63,45 @@ const callKiwiApi = async ({ path, method, body, keyType = "secret" }) => {
   return data;
 };
 
-const buildReference = (userId) => `amnezia-premium-${userId}-${Date.now()}`;
+const buildReference = (product, userId) => `${product.replace(/[^a-z0-9]+/g, "-")}-${userId}-${Date.now()}`;
+
+const resolvePaymentPricing = ({ product, quantity }) => {
+  const normalizedProduct = String(product || "amnezia_premium").trim().toLowerCase();
+  const plan = PAYMENT_PLANS[normalizedProduct];
+
+  if (!plan) {
+    const error = new Error("Unsupported payment product.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!Number.isFinite(plan.unitAmount) || plan.unitAmount <= 0) {
+    throw new Error(`Payment pricing is misconfigured for ${normalizedProduct}.`);
+  }
+
+  const normalizedQuantity = Number(quantity);
+
+  if (
+    !Number.isInteger(normalizedQuantity)
+    || normalizedQuantity < plan.minQuantity
+    || normalizedQuantity > plan.maxQuantity
+  ) {
+    const error = new Error(
+      `${plan.quantityUnit} must be a whole number between ${plan.minQuantity} and ${plan.maxQuantity}.`,
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return {
+    product: normalizedProduct,
+    quantity: normalizedQuantity,
+    quantityUnit: plan.quantityUnit,
+    unitAmount: plan.unitAmount,
+    amount: Number((plan.unitAmount * normalizedQuantity).toFixed(2)),
+    currency: PREMIUM_CURRENCY,
+  };
+};
 
 const generateVpnCode = () => {
   const randomToken = crypto.randomBytes(5).toString("hex").toUpperCase();
@@ -125,23 +178,30 @@ const createPayment = async (req, res) => {
       });
     }
 
-    const amount = Number(req.body.amount || PREMIUM_AMOUNT);
-    const currency = String(req.body.currency || PREMIUM_CURRENCY).toUpperCase();
-    const product = String(req.body.product || "amnezia_premium");
+    const {
+      amount,
+      currency,
+      product,
+      quantity,
+      quantityUnit,
+      unitAmount,
+    } = resolvePaymentPricing(req.body);
 
-    if (!Number.isFinite(amount) || amount < 1) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid amount. Amount should be at least 1.",
-      });
-    }
-
-    const reference = buildReference(user._id.toString());
+    const reference = buildReference(product, user._id.toString());
     const clientBaseUrl = process.env.CLIENT_BASE_URL || "http://localhost:5173";
     const successUrl = `${clientBaseUrl}/premium-payment-success`;
     const failureUrl = `${clientBaseUrl}/premium-payment-failure`;
     const backendBaseUrl = process.env.BACKEND_BASE_URL || "http://localhost:5001";
     const webhookUrl = process.env.KIWIPAYMENT_WEBHOOK_URL || `${backendBaseUrl}/api/payments/webhook`;
+
+    const paymentMetadata = {
+      product,
+      quantity,
+      quantityUnit,
+      unitAmount,
+      userId: user._id.toString(),
+      source: "sunhill_frontend",
+    };
 
     const kiwiResponse = await callKiwiApi({
       path: "/payments/initiate",
@@ -155,11 +215,7 @@ const createPayment = async (req, res) => {
         successUrl,
         failureUrl,
         webhookUrl,
-        metadata: {
-          product,
-          userId: user._id.toString(),
-          source: "amnesia_frontend",
-        },
+        metadata: paymentMetadata,
       },
     });
 
@@ -195,11 +251,7 @@ const createPayment = async (req, res) => {
           email: user.email,
           phone: "",
         },
-        metadata: {
-          product,
-          userId: user._id.toString(),
-          source: "amnesia_frontend",
-        },
+        metadata: paymentMetadata,
       },
       fallbackUserId: user._id.toString(),
     });
@@ -212,6 +264,10 @@ const createPayment = async (req, res) => {
         status: kiwiResponse?.data?.status || "pending",
         amount,
         currency,
+        product,
+        quantity,
+        quantityUnit,
+        unitAmount,
         checkoutUrl,
       },
     });
@@ -433,4 +489,5 @@ module.exports = {
   createFreeSubscription,
   getFreeSubscriptionStatus,
   paymentWebhook,
+  resolvePaymentPricing,
 };
