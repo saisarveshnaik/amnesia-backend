@@ -30,7 +30,8 @@ test("business pricing requires at least four seats and derives the total", () =
   assert.deepEqual(
     resolvePaymentPricing({
       product: "amnezia_business",
-      quantity: 4,
+      seats: 4,
+      months: 3,
       amount: 8,
     }),
     {
@@ -38,20 +39,32 @@ test("business pricing requires at least four seats and derives the total", () =
       quantity: 4,
       quantityUnit: "seats",
       unitAmount: 8,
-      amount: 32,
+      seats: 4,
+      months: 3,
+      amount: 96,
       currency: "USD",
     },
   );
 
   assert.throws(
-    () => resolvePaymentPricing({ product: "amnezia_business", quantity: 3 }),
+    () => resolvePaymentPricing({ product: "amnezia_business", seats: 3, months: 3 }),
     (error) => error.statusCode === 400 && /between 4 and 100/.test(error.message),
+  );
+
+  assert.throws(
+    () => resolvePaymentPricing({ product: "amnezia_business", seats: 4, months: 2 }),
+    (error) => error.statusCode === 400 && /between 3 and 24/.test(error.message),
   );
 });
 
 test("pricing rejects fractional quantities and unsupported products", () => {
   assert.throws(
-    () => resolvePaymentPricing({ product: "amnezia_business", quantity: 4.5 }),
+    () => resolvePaymentPricing({ product: "amnezia_business", seats: 4.5, months: 3 }),
+    (error) => error.statusCode === 400 && /whole number/.test(error.message),
+  );
+
+  assert.throws(
+    () => resolvePaymentPricing({ product: "amnezia_business", seats: 4, months: 3.5 }),
     (error) => error.statusCode === 400 && /whole number/.test(error.message),
   );
 

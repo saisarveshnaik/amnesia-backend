@@ -20,6 +20,8 @@ const PAYMENT_PLANS = Object.freeze({
     quantityUnit: "seats",
     minQuantity: 4,
     maxQuantity: 100,
+    minMonths: 3,
+    maxMonths: 24,
   }),
 });
 
@@ -65,7 +67,25 @@ const callKiwiApi = async ({ path, method, body, keyType = "secret" }) => {
 
 const buildReference = (product, userId) => `${product.replace(/[^a-z0-9]+/g, "-")}-${userId}-${Date.now()}`;
 
-const resolvePaymentPricing = ({ product, quantity }) => {
+const normalizeWholeNumber = (value, label, minimum, maximum) => {
+  const normalizedValue = Number(value);
+
+  if (
+    !Number.isInteger(normalizedValue)
+    || normalizedValue < minimum
+    || normalizedValue > maximum
+  ) {
+    const error = new Error(
+      `${label} must be a whole number between ${minimum} and ${maximum}.`,
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return normalizedValue;
+};
+
+const resolvePaymentPricing = ({ product, quantity, seats, months }) => {
   const normalizedProduct = String(product || "amnezia_premium").trim().toLowerCase();
   const plan = PAYMENT_PLANS[normalizedProduct];
 
@@ -79,19 +99,38 @@ const resolvePaymentPricing = ({ product, quantity }) => {
     throw new Error(`Payment pricing is misconfigured for ${normalizedProduct}.`);
   }
 
-  const normalizedQuantity = Number(quantity);
-
-  if (
-    !Number.isInteger(normalizedQuantity)
-    || normalizedQuantity < plan.minQuantity
-    || normalizedQuantity > plan.maxQuantity
-  ) {
-    const error = new Error(
-      `${plan.quantityUnit} must be a whole number between ${plan.minQuantity} and ${plan.maxQuantity}.`,
+  if (normalizedProduct === "amnezia_business") {
+    const normalizedSeats = normalizeWholeNumber(
+      seats,
+      "seats",
+      plan.minQuantity,
+      plan.maxQuantity,
     );
-    error.statusCode = 400;
-    throw error;
+    const normalizedMonths = normalizeWholeNumber(
+      months,
+      "months",
+      plan.minMonths,
+      plan.maxMonths,
+    );
+
+    return {
+      product: normalizedProduct,
+      quantity: normalizedSeats,
+      quantityUnit: plan.quantityUnit,
+      unitAmount: plan.unitAmount,
+      seats: normalizedSeats,
+      months: normalizedMonths,
+      amount: Number((plan.unitAmount * normalizedSeats * normalizedMonths).toFixed(2)),
+      currency: PREMIUM_CURRENCY,
+    };
   }
+
+  const normalizedQuantity = normalizeWholeNumber(
+    quantity,
+    plan.quantityUnit,
+    plan.minQuantity,
+    plan.maxQuantity,
+  );
 
   return {
     product: normalizedProduct,
@@ -185,6 +224,8 @@ const createPayment = async (req, res) => {
       quantity,
       quantityUnit,
       unitAmount,
+      seats,
+      months,
     } = resolvePaymentPricing(req.body);
 
     const reference = buildReference(product, user._id.toString());
@@ -199,6 +240,7 @@ const createPayment = async (req, res) => {
       quantity,
       quantityUnit,
       unitAmount,
+      ...(seats ? { seats, months } : {}),
       userId: user._id.toString(),
       source: "sunhill_frontend",
     };
@@ -268,6 +310,7 @@ const createPayment = async (req, res) => {
         quantity,
         quantityUnit,
         unitAmount,
+        ...(seats ? { seats, months } : {}),
         checkoutUrl,
       },
     });
